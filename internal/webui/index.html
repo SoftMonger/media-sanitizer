@@ -209,7 +209,7 @@
   const categoryLabels = {image: 'Фото', video: 'Видео', audio: 'Аудио', pdf: 'PDF', unsupported: 'Не поддерживается'};
   const cleanable = file => {
     const ext = extensionOf(file.name);
-    return ['.jpg','.jpeg','.png','.webp','.bmp','.pdf','.mp4','.mkv','.mov','.avi','.webm','.m4v','.mp3','.m4a','.aac','.wav','.flac','.ogg','.opus'].includes(ext);
+    return ['.jpg','.jpeg','.png','.webp','.bmp','.tif','.tiff','.pdf','.mp4','.mkv','.mov','.avi','.webm','.m4v','.mp3','.m4a','.aac','.wav','.flac','.ogg','.opus'].includes(ext);
   };
   const targets = {
     image: [['jpg','JPG'],['png','PNG'],['webp','WebP'],['pdf','PDF']],
@@ -316,15 +316,7 @@
     processButton.disabled = queue.some(item => item.state === 'working') || !queue.some(item => item.category !== 'unsupported' && (item.state === 'queued' || item.state === 'error'));
   };
   const addFiles = files => {
-    for (const file of files) {
-      if (!isQueuedFile(file)) {
-        const item = {file, state: 'queued', category: categoryOf(file), compress: false};
-        const choices = choicesFor(item);
-        if (!choices.length) item.state = 'unsupported';
-        else item.action = choices[0][0];
-        queue.push(item);
-      }
-    }
+    for (const file of files) enqueueFile(file);
     render();
   };
   const isQueuedFile = (file, sourcePath = '') => queue.some(item =>
@@ -332,6 +324,15 @@
     item.file.size === file.size &&
     item.file.lastModified === file.lastModified &&
     (!item.sourcePath || !sourcePath || item.sourcePath === sourcePath));
+  const enqueueFile = (file, details = {}) => {
+    if (isQueuedFile(file, details.sourcePath || '')) return false;
+    const item = {file, state: 'queued', category: categoryOf(file), compress: false, ...details};
+    const choices = choicesFor(item);
+    if (!choices.length) item.state = 'unsupported';
+    else item.action = choices[0][0];
+    queue.push(item);
+    return true;
+  };
   document.querySelector('#pick').onclick = () => fileInput.click();
   fileInput.onchange = () => { addFiles(fileInput.files); fileInput.value = ''; };
   folderInput.onclick = async () => {
@@ -352,10 +353,7 @@
           }
           if (handle.kind !== 'file' || !accepted.test(name)) continue;
           const file = await handle.getFile();
-          if (!isQueuedFile(file, sourcePath)) {
-            queue.push({file, state: 'queued', handle, directory, sourcePath});
-            added++;
-          }
+          if (enqueueFile(file, {handle, directory, sourcePath})) added++;
         }
       };
       await walkDirectory(rootDirectory);
