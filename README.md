@@ -79,9 +79,9 @@ go build -trimpath -o dist\media-sanitizer-api.exe .\cmd\api
 
 ## Релизы GitHub
 
-Публикация автоматизирована workflow `.github/workflows/release.yml`: отправьте тег вида `v1.0.0`. Workflow скачает FFmpeg, запустит тесты и подготовит только установочные файлы: Windows ZIP для x64 и ARM64, Debian-пакеты `.deb` для amd64 и arm64, а также Windows-установщик, который сам выбирает архитектуру. Отдельные сырые бинарники в релиз не загружаются; исходный код GitHub добавляет автоматически.
+Публикация автоматизирована workflow `.github/workflows/release.yml`: отправьте тег вида `v1.0.0`. Workflow скачает FFmpeg, запустит тесты и подготовит Windows-приложения `.exe` для x64 и ARM64, ZIP-пакеты с UI и CLI, Debian-пакеты `.deb` для amd64 и arm64, а также Windows-установщик, который сам выбирает архитектуру. Исходный код GitHub добавляет автоматически.
 
-На Windows скачайте `install-windows.ps1` из GitHub Releases и запустите в PowerShell — он установит UI и CLI для подходящей архитектуры в `%LOCALAPPDATA%\Programs\Media Sanitizer`. На Ubuntu/Debian скачайте `.deb` своей архитектуры и установите командой `sudo apt install ./media-sanitizer_VERSION_ARCH.deb`. Windows ARM64 использует x64-версию FFmpeg через эмуляцию Windows 11.
+На Windows скачайте и запустите `.exe` для своей архитектуры. Для установки UI и CLI используйте `install-windows.ps1` в PowerShell или распакуйте соответствующий ZIP. Установщик размещает файлы в `%LOCALAPPDATA%\Programs\Media Sanitizer`. На Ubuntu/Debian скачайте `.deb` своей архитектуры и установите командой `sudo apt install ./media-sanitizer_VERSION_ARCH.deb`. Windows ARM64 использует x64-версию FFmpeg через эмуляцию Windows 11.
 
 Установщик также можно запустить из исходного кода, указав владельца и имя репозитория:
 
@@ -170,9 +170,9 @@ The CLI writes JSON to stdout; failures go to stderr with a non-zero exit code. 
 
 ## GitHub releases
 
-The `.github/workflows/release.yml` workflow runs on tags matching `v*`. It downloads FFmpeg, runs tests, and publishes only installation packages: Windows ZIPs for x64 and ARM64, Debian `.deb` packages for amd64 and arm64, and a Windows installer script that selects the matching architecture. Raw executable binaries are not listed as release assets; GitHub automatically provides source archives.
+The `.github/workflows/release.yml` workflow runs on tags matching `v*`. It downloads FFmpeg, runs tests, and publishes Windows `.exe` applications for x64 and ARM64, ZIP packages with the UI and CLI, Debian `.deb` packages for amd64 and arm64, and a Windows installer script that selects the matching architecture. GitHub automatically provides source archives.
 
-On Windows, download `install-windows.ps1` from GitHub Releases and run it in PowerShell; it installs the UI and CLI for the detected architecture under `%LOCALAPPDATA%\Programs\Media Sanitizer`. On Ubuntu/Debian, download the matching `.deb` and run `sudo apt install ./media-sanitizer_VERSION_ARCH.deb`. Windows ARM64 uses x64 FFmpeg through Windows 11 x64 emulation.
+On Windows, download and run the `.exe` for your architecture. To install both the UI and CLI, run `install-windows.ps1` in PowerShell or extract the matching ZIP. The installer places files under `%LOCALAPPDATA%\Programs\Media Sanitizer`. On Ubuntu/Debian, download the matching `.deb` and run `sudo apt install ./media-sanitizer_VERSION_ARCH.deb`. Windows ARM64 uses x64 FFmpeg through Windows 11 x64 emulation.
 
 You can also run the installer from a source checkout by specifying the repository slug:
 

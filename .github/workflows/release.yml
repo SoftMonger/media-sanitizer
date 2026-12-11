@@ -77,6 +77,8 @@ jobs:
 
           cp README.md dist/package-windows-amd64/README.txt
           cp README.md dist/package-windows-arm64/README.txt
+          cp dist/package-windows-amd64/media-sanitizer.exe dist/media-sanitizer-windows-amd64.exe
+          cp dist/package-windows-arm64/media-sanitizer.exe dist/media-sanitizer-windows-arm64.exe
           zip -j dist/media-sanitizer-windows-amd64.zip dist/package-windows-amd64/*
           zip -j dist/media-sanitizer-windows-arm64.zip dist/package-windows-arm64/*
 
@@ -118,11 +120,13 @@ jobs:
         with:
           generate_release_notes: true
           body: |
-            Windows: run `install-windows.ps1` to install the matching x64 or ARM64 package, or extract the corresponding ZIP. Windows ARM64 uses the included x64 FFmpeg under Windows 11 x64 emulation.
+            Windows: download and run the matching standalone `.exe`, run `install-windows.ps1` to install the full x64 or ARM64 package, or extract the corresponding ZIP. Windows ARM64 uses the included x64 FFmpeg under Windows 11 x64 emulation.
 
             Ubuntu/Debian: install the `.deb` matching your architecture with `sudo apt install ./media-sanitizer_VERSION_ARCH.deb`. GitHub also provides source code archives below.
 
           files: |
+            dist/media-sanitizer-windows-amd64.exe
+            dist/media-sanitizer-windows-arm64.exe
             dist/media-sanitizer-windows-amd64.zip
             dist/media-sanitizer-windows-arm64.zip
             dist/media-sanitizer_*.deb
