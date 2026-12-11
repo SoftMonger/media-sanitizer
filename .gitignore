@@ -1,0 +1,7 @@
+/bin/
+/dist/
+/release/
+/internal/ffmpeg/ffmpeg
+/internal/ffmpeg/ffmpeg.exe
+*.test
+*.out

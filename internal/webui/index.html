@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Media Sanitizer</title>
+  <script>
+    (() => {
+      let theme;
+      try {
+        theme = localStorage.getItem('theme');
+      } catch {}
+      if (theme !== 'light' && theme !== 'dark') {
+        theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg-app: #f3f4f6;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f9fafb;
+      --bg-active: #e5e7eb;
+      --border: #e5e7eb;
+      --border-strong: #d1d5db;
+      --text-primary: #111827;
+      --text-secondary: #6b7280;
+      --btn-primary-bg: #111827;
+      --btn-primary-text: #ffffff;
+      --btn-primary-hover: #374151;
+      --status-success: #16a34a;
+      --status-error: #dc2626;
+      --status-success-bg: rgba(34, 197, 94, 0.12);
+      --status-error-bg: rgba(239, 68, 68, 0.12);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text-primary);
+      background: var(--bg-app);
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --bg-app: #121316;
+      --bg-surface: #191b1f;
+      --bg-subtle: #212429;
+      --bg-active: #2a2d34;
+      --border: #262930;
+      --border-strong: #363a45;
+      --text-primary: #f3f4f6;
+      --text-secondary: #9ca3af;
+      --btn-primary-bg: #f3f4f6;
+      --btn-primary-text: #111827;
+      --btn-primary-hover: #ffffff;
+      --status-success: #4ade80;
+      --status-error: #f87171;
+    }
+    *{box-sizing:border-box}
+    html{min-height:100%;background:var(--bg-app)}
+    body{width:100%;min-width:0;min-height:100vh;min-height:100dvh;margin:0;overflow-x:hidden;background:var(--bg-app);color:var(--text-primary);font-size:13px}
+    main{width:min(1120px,100%);min-height:100vh;min-height:100dvh;margin:0 auto;padding:28px clamp(16px,4vw,48px) 36px}
+    header{display:flex;align-items:center;gap:12px;min-width:0;margin-bottom:24px}
+    .logo{width:38px;height:38px;flex:0 0 38px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-surface);display:grid;place-items:center;color:var(--text-primary)}
+    .logo svg{width:21px;height:21px;stroke:currentColor}
+    header>div:nth-child(2){min-width:0;flex:1}
+    h1{font-size:18px;line-height:1.3;margin:0;letter-spacing:-.25px;font-weight:650}
+    header p{margin:3px 0 0;color:var(--text-secondary);font-size:12px;line-height:1.5}
+    .theme-toggle{width:32px;height:32px;flex:0 0 32px;padding:0;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg-surface);color:var(--text-secondary);display:grid;place-items:center}
+    .theme-toggle svg{width:16px;height:16px}
+    .theme-toggle .moon-icon{display:none}
+    [data-theme="dark"] .theme-toggle .sun-icon{display:none}
+    [data-theme="dark"] .theme-toggle .moon-icon{display:block}
+    .panel{min-width:0;border:1px solid var(--border);background:var(--bg-surface);border-radius:8px;padding:clamp(16px,2.4vw,24px)}
+    .controls{min-width:0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+    .controls>div:first-child{min-width:0;flex:1 1 270px}
+    .controls>div:last-child{display:flex;flex-wrap:wrap;gap:8px}
+    label{display:block;color:var(--text-secondary);font-size:12px;margin:0 0 6px}
+    select{height:38px;width:100%;min-width:0;padding:0 34px 0 10px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg-subtle);color:var(--text-primary);font:inherit;outline:none}
+    select:focus-visible,button:focus-visible,.drop:focus-visible{outline:2px solid var(--text-secondary);outline-offset:2px}
+    .select-wrap{min-width:0;flex:1}
+    .hint{font-size:12px;color:var(--text-secondary);margin:0 0 16px;line-height:1.55;overflow-wrap:anywhere}
+    .drop{min-width:0;min-height:168px;border:1px dashed var(--border-strong);border-radius:7px;display:grid;place-items:center;text-align:center;padding:22px;background:var(--bg-subtle);color:var(--text-primary);transition:background-color .15s,border-color .15s}
+    .drop.over{border-color:var(--text-secondary);background:var(--bg-active)}
+    .drop svg{width:30px;color:var(--text-secondary);margin-bottom:8px}
+    .drop strong{display:block;font-size:13px;font-weight:600}
+    .drop span{display:block;color:var(--text-secondary);font-size:12px;margin-top:6px}
+    button{height:36px;max-width:100%;padding:0 13px;border:1px solid transparent;border-radius:6px;background:var(--btn-primary-bg);color:var(--btn-primary-text);font-family:inherit;font-size:12px;font-weight:600;line-height:1;cursor:pointer;white-space:nowrap;transition:background-color .15s,color .15s,border-color .15s}
+    button:hover{background:var(--btn-primary-hover)}
+    button:active{transform:translateY(1px)}
+    button:disabled{opacity:.5;cursor:default}
+    button.secondary{background:var(--bg-surface);border-color:var(--border-strong);color:var(--text-primary)}
+    button.secondary:hover{background:var(--bg-subtle)}
+    .queue{min-width:0;margin-top:16px;display:grid;gap:7px}
+    .item{min-width:0;display:grid;grid-template-columns:34px minmax(0,1fr) minmax(180px,260px) 30px;grid-template-rows:auto auto;align-items:center;gap:8px 10px;padding:10px;border:1px solid var(--border);border-radius:7px;background:var(--bg-surface)}
+    .file-icon{grid-area:1/1/3/2;width:32px;height:32px;display:grid;place-items:center;border:1px solid var(--border);border-radius:6px;background:var(--bg-subtle);color:var(--text-secondary);font:700 10px/1 ui-monospace,SFMono-Regular,Consolas,monospace;text-transform:uppercase}
+    .file-info{grid-area:1/2;min-width:0}
+    .file-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:550}
+    .file-size{color:var(--text-secondary);font-size:11px;margin-top:3px;font-variant-numeric:tabular-nums}
+    .file-category{color:var(--text-secondary);font-size:10px;margin-top:3px}
+    .item-action{grid-area:1/3;min-width:0}
+    .item-action select{height:34px;padding:0 26px 0 9px;font-size:11px;text-overflow:ellipsis}
+    .compress-option{grid-area:2/2/3/3;min-width:0;display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:10px;white-space:nowrap}
+    .compress-option input{flex:0 0 auto;accent-color:var(--text-primary)}
+    .file-state{grid-area:2/3;max-width:100%;overflow:hidden;text-overflow:ellipsis;color:var(--text-secondary);font-size:11px;white-space:nowrap}
+    .file-state.done,.file-state.error{width:max-content;max-width:100%;padding:3px 6px;border-radius:4px}
+    .file-state.done{background:var(--status-success-bg);color:var(--status-success)}
+    .file-state.error{background:var(--status-error-bg);color:var(--status-error)}
+    .remove{grid-area:1/4;width:30px;height:30px;padding:0;border-radius:6px;background:transparent;color:var(--text-secondary);font-size:17px}
+    .remove:hover{background:var(--bg-subtle);color:var(--text-primary)}
+    .actions{min-width:0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:16px}
+    .status{min-width:0;flex:1 1 220px;font-size:12px;color:var(--text-secondary);min-height:16px;overflow-wrap:anywhere}
+    .security{margin:14px 0 0;color:var(--text-secondary);font-size:11px;line-height:1.55;overflow-wrap:anywhere}
+    @media(max-width:700px){
+      main{padding-top:20px}
+      .item{grid-template-columns:32px minmax(0,1fr) 30px;grid-template-rows:auto auto auto;gap:8px}
+      .file-icon{grid-area:1/1/2/2}
+      .file-info{grid-area:1/2/2/3}
+      .item-action{grid-area:2/2/3/4}
+      .item-action select{width:100%}
+      .compress-option{grid-area:3/2/4/3;white-space:normal}
+      .file-state{grid-area:3/3/4/4;justify-self:end}
+      .remove{grid-area:1/3/2/4}
+    }
+    @media(max-width:480px){
+      main{padding:16px 12px 24px}
+      header{margin-bottom:16px}
+      header p{max-width:42ch}
+      .controls>div:last-child{width:100%}
+      .controls button{flex:1 1 auto;padding:0 9px}
+      .actions{align-items:stretch;flex-direction:column-reverse}
+      .actions button{width:100%}
+      .compress-option{font-size:9px}
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8"><path d="M12 3v11m0 0 4-4m-4 4-4-4"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg></div>
+    <div><h1>Media Sanitizer</h1><p>Очистка метаданных и оптимизация медиа — локально на вашем устройстве</p></div>
+    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Включить тёмную тему" title="Переключить тему">
+      <svg class="sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
+      <svg class="moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z"/></svg>
+    </button>
+  </header>
+  <section class="panel">
+    <div class="controls">
+      <div><label>Добавьте медиафайлы</label><span class="file-size">Действие и подходящие форматы выбираются для каждого файла отдельно</span></div>
+      <div style="display:flex;gap:8px"><button id="pick" class="secondary" type="button">Выбрать файлы</button><button id="pick-folder" class="secondary" type="button">Выбрать папку</button></div>
+    </div>
+    <p class="hint">Файлы обрабатываются локально. Перетащите несколько изображений, видео, аудио или PDF — тип будет определён автоматически, а список действий покажет только совместимые форматы.</p>
+    <div id="drop" class="drop" tabindex="0" role="button" aria-label="Добавить файлы">
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg><strong>Перетащите файлы сюда</strong><span>JPG, PNG, WebP, BMP, TIFF, PDF, видео и аудио</span></div>
+    </div>
+    <div id="queue" class="queue" aria-live="polite"></div>
+    <div class="actions"><div id="status" class="status"></div><button id="process" type="button" disabled>Обработать файлы</button></div>
+    <p class="security">Очистка метаданных сохранена отдельно от конвертации. Сжатие изображений можно включить для каждого файла. При выборе папки результаты записываются рядом с оригиналами; одиночные файлы скачиваются браузером. Исходники не изменяются.</p>
+  </section>
+</main>
+<script>
+(() => {
+  const queue = [];
+  const themeToggle = document.querySelector('#theme-toggle');
+  themeToggle.setAttribute('aria-label', document.documentElement.getAttribute('data-theme') === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему');
+  themeToggle.onclick = () => {
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', theme);
+    themeToggle.setAttribute('aria-label', theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему');
+    try {
+      localStorage.setItem('theme', theme);
+    } catch (error) {
+      status.textContent = `Не удалось сохранить тему: ${error.message}`;
+    }
+  };
+  const queueEl = document.querySelector('#queue');
+  const drop = document.querySelector('#drop');
+  const processButton = document.querySelector('#process');
+  const status = document.querySelector('#status');
+  const folderInput = document.querySelector('#pick-folder');
+  const fileInput = document.createElement('input');
+  fileInput.type = 'file';
+  fileInput.multiple = true;
+  fileInput.accept = '.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,.pdf,.mp4,.mov,.mkv,.webm,.avi,.m4v,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus';
+
+  const formatSize = n => n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
+  const extensionOf = name => {
+    const dot = name.lastIndexOf('.');
+    return dot < 0 ? '' : name.slice(dot).toLowerCase();
+  };
+  const categoryOf = file => {
+    const ext = extensionOf(file.name);
+    if (['.jpg','.jpeg','.png','.webp','.bmp','.tif','.tiff'].includes(ext)) return 'image';
+    if (['.mp4','.mkv','.mov','.avi','.webm','.m4v'].includes(ext)) return 'video';
+    if (['.mp3','.wav','.ogg','.flac','.m4a','.aac','.opus'].includes(ext)) return 'audio';
+    if (ext === '.pdf') return 'pdf';
+    return 'unsupported';
+  };
+  const categoryLabels = {image: 'Фото', video: 'Видео', audio: 'Аудио', pdf: 'PDF', unsupported: 'Не поддерживается'};
+  const cleanable = file => {
+    const ext = extensionOf(file.name);
+    return ['.jpg','.jpeg','.png','.webp','.bmp','.pdf','.mp4','.mkv','.mov','.avi','.webm','.m4v','.mp3','.m4a','.aac','.wav','.flac','.ogg','.opus'].includes(ext);
+  };
+  const targets = {
+    image: [['jpg','JPG'],['png','PNG'],['webp','WebP'],['pdf','PDF']],
+    video: [['mp4','MP4 (H.264)'],['webm','WebM'],['gif','GIF'],['mp3','Извлечь MP3'],['wav','Извлечь WAV']],
+    audio: [['mp3','MP3 (320k)'],['wav','WAV'],['ogg','OGG'],['flac','FLAC']]
+  };
+  const choicesFor = item => {
+    const choices = [];
+    if (cleanable(item.file)) choices.push(['clean','Очистить метаданные']);
+    if (targets[item.category]) {
+      for (const [target,label] of targets[item.category]) choices.push([`convert:${target}`,`Конвертировать → ${label}`]);
+    } else if (item.category === 'pdf') {
+      choices.push(['pdf-optimize','Оптимизировать PDF']);
+      choices.push(['pdf-split','Разделить на страницы (ZIP)']);
+      choices.push(['pdf-extract-images','Извлечь изображения (ZIP)']);
+    }
+    return choices;
+  };
+  const render = () => {
+    queueEl.replaceChildren();
+    queue.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'item';
+      const icon = document.createElement('div');
+      icon.className = 'file-icon';
+      icon.textContent = extensionOf(item.file.name).slice(1, 5) || '?';
+      const info = document.createElement('div');
+      info.className = 'file-info';
+      const name = document.createElement('div');
+      name.className = 'file-name';
+      name.textContent = item.file.name;
+      name.title = item.file.name;
+      const size = document.createElement('div');
+      size.className = 'file-size';
+      size.textContent = formatSize(item.file.size);
+      const category = document.createElement('div');
+      category.className = 'file-category';
+      category.textContent = categoryLabels[item.category];
+      info.append(name, size, category);
+      const actionWrap = document.createElement('div');
+      actionWrap.className = 'item-action';
+      const actionSelect = document.createElement('select');
+      actionSelect.setAttribute('aria-label', `Действие для ${item.file.name}`);
+      const choices = choicesFor(item);
+      if (choices.some(([value]) => value === 'clean')) {
+        const option = document.createElement('option');
+        option.value = 'clean';
+        option.textContent = 'Очистить метаданные';
+        actionSelect.append(option);
+      }
+      const conversions = choices.filter(([value]) => value !== 'clean');
+      if (conversions.length) {
+        const group = document.createElement('optgroup');
+        group.label = item.category === 'pdf' ? 'Действия с PDF' : 'Конвертировать в';
+        for (const [value,label] of conversions) {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = label;
+          group.append(option);
+        }
+        actionSelect.append(group);
+      }
+      if (!choices.length) {
+        const option = document.createElement('option');
+        option.textContent = 'Нет доступных действий';
+        actionSelect.append(option);
+        actionSelect.disabled = true;
+      } else {
+        if (!choices.some(([value]) => value === item.action)) item.action = choices[0][0];
+        actionSelect.value = item.action;
+      }
+      actionSelect.onchange = () => {
+        item.action = actionSelect.value;
+        if (item.state === 'error' || item.state === 'done') item.state = 'queued';
+        render();
+      };
+      actionWrap.append(actionSelect);
+      const compressLabel = document.createElement('label');
+      compressLabel.className = 'compress-option';
+      compressLabel.hidden = item.category !== 'image' || !item.action.startsWith('convert:') || item.action === 'convert:pdf';
+      const compress = document.createElement('input');
+      compress.type = 'checkbox';
+      compress.checked = Boolean(item.compress);
+      compress.onchange = () => {
+        item.compress = compress.checked;
+        if (item.state === 'error' || item.state === 'done') item.state = 'queued';
+        render();
+      };
+      compressLabel.append(compress, document.createTextNode('Сжать без заметной потери качества'));
+      const state = document.createElement('div');
+      state.className = `file-state ${item.state}`;
+      state.textContent = item.state === 'done' ? 'Готово' : item.state === 'error' ? 'Ошибка' : item.state === 'working' ? 'Обработка…' : item.state === 'unsupported' ? 'Тип файла не распознан' : 'В очереди';
+      state.title = state.textContent;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'remove';
+      remove.title = 'Убрать из очереди';
+      remove.textContent = '×';
+      remove.disabled = item.state === 'working';
+      remove.onclick = () => { queue.splice(queue.indexOf(item), 1); render(); };
+      row.append(icon, info, actionWrap, compressLabel, state, remove);
+      queueEl.append(row);
+    });
+    processButton.disabled = queue.some(item => item.state === 'working') || !queue.some(item => item.category !== 'unsupported' && (item.state === 'queued' || item.state === 'error'));
+  };
+  const addFiles = files => {
+    for (const file of files) {
+      if (!queue.some(item => item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified)) {
+        const item = {file, state: 'queued', category: categoryOf(file), compress: false};
+        const choices = choicesFor(item);
+        if (!choices.length) item.state = 'unsupported';
+        else item.action = choices[0][0];
+        queue.push(item);
+      }
+    }
+    render();
+  };
+  document.querySelector('#pick').onclick = () => fileInput.click();
+  fileInput.onchange = () => { addFiles(fileInput.files); fileInput.value = ''; };
+  folderInput.onclick = async () => {
+    if (!window.showDirectoryPicker) {
+      status.textContent = 'Выбор папки доступен в Chromium/Edge. Используйте «Выбрать файлы» или перетащите файлы.';
+      return;
+    }
+    try {
+      const directory = await window.showDirectoryPicker({mode: 'readwrite'});
+      const accepted = /\.(jpe?g|png|webp|bmp|tif{1,2}|pdf|mp4|mov|mkv|webm|avi|m4v|mp3|m4a|aac|wav|flac|ogg|opus)$/i;
+      let added = 0;
+      for await (const [name, handle] of directory.entries()) {
+        if (handle.kind !== 'file' || !accepted.test(name)) continue;
+        const file = await handle.getFile();
+        if (!queue.some(item => item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified)) {
+          queue.push({file, state: 'queued', handle, directory});
+          added++;
+        }
+      }
+      status.textContent = added ? `Добавлено файлов: ${added}` : 'В выбранной папке нет поддерживаемых файлов.';
+      render();
+    } catch (error) {
+      if (error.name !== 'AbortError') status.textContent = `Не удалось открыть папку: ${error.message}`;
+    }
+  };
+  drop.onclick = () => fileInput.click();
+  drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
+  for (const event of ['dragenter', 'dragover']) drop.addEventListener(event, e => { e.preventDefault(); drop.classList.add('over'); });
+  for (const event of ['dragleave', 'drop']) drop.addEventListener(event, e => { e.preventDefault(); drop.classList.remove('over'); });
+  drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+
+  const heartbeat = () => fetch('/api/ping', {method: 'POST', cache: 'no-store'}).catch(() => {});
+  heartbeat();
+  setInterval(heartbeat, 8000);
+
+  const download = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  };
+  processButton.onclick = async () => {
+    processButton.disabled = true;
+    const pending = queue.filter(item => item.state === 'queued' || item.state === 'error');
+    for (const item of pending) {
+      item.state = 'working'; render();
+      const form = new FormData();
+      form.append('file', item.file, item.file.name);
+      const [operation,target=''] = item.action.split(':');
+      form.append('operation', operation);
+      form.append('target', target);
+      form.append('compress', String(Boolean(item.compress)));
+      try {
+        const response = await fetch('/api/process', {method: 'POST', body: form});
+        if (!response.ok) throw new Error(await response.text());
+        const blob = await response.blob();
+        const disposition = response.headers.get('Content-Disposition') || '';
+        const match = disposition.match(/filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i);
+        let filename = match ? decodeURIComponent(match[1] || match[2]) : item.file.name;
+        if (item.handle && item.directory) {
+          filename = await uniqueSiblingName(item.directory, filename);
+          const outputHandle = await item.directory.getFileHandle(filename, {create: true});
+          const writable = await outputHandle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+        } else {
+          download(blob, filename);
+        }
+        item.state = 'done';
+        status.textContent = `Обработан: ${filename}`;
+      } catch (error) {
+        item.state = 'error';
+        status.textContent = `${item.file.name}: ${error.message.trim()}`;
+      }
+      render();
+    }
+  };
+  async function uniqueSiblingName(directory, requestedName) {
+    const dot = requestedName.lastIndexOf('.');
+    const stem = dot > 0 ? requestedName.slice(0, dot) : requestedName;
+    const ext = dot > 0 ? requestedName.slice(dot) : '';
+    let candidate = requestedName;
+    let index = 2;
+    while (true) {
+      try {
+        await directory.getFileHandle(candidate, {create: false});
+        candidate = `${stem}_${index++}${ext}`;
+      } catch (error) {
+        if (error.name === 'NotFoundError') return candidate;
+        throw error;
+      }
+    }
+  }
+})();
+</script>
+</body>
+</html>
