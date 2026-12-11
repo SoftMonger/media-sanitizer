@@ -93,7 +93,7 @@ func openBrowser(url string) error {
 		if err != nil {
 			continue
 		}
-		cmd := command(path, "--app="+url)
+		cmd := command(path, url)
 		if err := cmd.Start(); err == nil {
 			go func() { _ = cmd.Wait() }()
 			return nil

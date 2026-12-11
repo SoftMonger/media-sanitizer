@@ -9,7 +9,95 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  windows:
+    name: Build Windows installers
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+
+      - name: Download static FFmpeg for Windows x64
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "ffmpeg-windows.zip"
+          $extract = Join-Path $env:RUNNER_TEMP "ffmpeg-windows"
+          Invoke-WebRequest `
+            -Uri "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" `
+            -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $ffmpeg = Get-ChildItem -LiteralPath $extract -Filter "ffmpeg.exe" -File -Recurse | Select-Object -First 1
+          if (-not $ffmpeg) {
+            throw "The FFmpeg archive did not contain ffmpeg.exe."
+          }
+          Copy-Item -LiteralPath $ffmpeg.FullName -Destination "internal/ffmpeg/ffmpeg.exe" -Force
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $compiler)) {
+            throw "Inno Setup compiler not found at $compiler."
+          }
+
+      - name: Build Windows installers
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = "0"
+          $env:GOOS = "windows"
+          $env:APP_VERSION = $env:GITHUB_REF_NAME -replace "^v", ""
+          $env:OUTPUT_DIR = Join-Path $env:GITHUB_WORKSPACE "dist"
+          $env:README_EN = Join-Path $env:GITHUB_WORKSPACE "README.md"
+          $env:README_RU = Join-Path $env:GITHUB_WORKSPACE "README.ru.md"
+          $targets = @(
+            @{ GoArch = "amd64"; SetupArch = "x64"; Arm64 = "0" },
+            @{ GoArch = "arm64"; SetupArch = "arm64"; Arm64 = "1" }
+          )
+          New-Item -ItemType Directory -Path "dist" -Force | Out-Null
+          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          foreach ($target in $targets) {
+            $package = Join-Path $env:GITHUB_WORKSPACE "dist/package-windows-$($target.GoArch)"
+            New-Item -ItemType Directory -Path $package -Force | Out-Null
+            $env:GOARCH = $target.GoArch
+            & go build -trimpath -ldflags="-s -w" -o (Join-Path $package "media-sanitizer.exe") .
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+            & go build -trimpath -ldflags="-s -w" -o (Join-Path $package "media-sanitizer-api.exe") ./cmd/api
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+            $env:PACKAGE_DIR = $package
+            & $compiler "/DArm64=$($target.Arm64)" "scripts/windows-installer.iss"
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+            $installer = Join-Path "dist" "Media-Sanitizer-Setup-$($target.SetupArch).exe"
+            if (-not (Test-Path -LiteralPath $installer)) {
+              throw "Expected installer was not created: $installer"
+            }
+          }
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: |
+            dist/Media-Sanitizer-Setup-x64.exe
+            dist/Media-Sanitizer-Setup-arm64.exe
+          if-no-files-found: error
+
+  linux:
+    name: Test and build Debian packages
+    needs: windows
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -39,48 +127,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ffmpeg-linux-arm64"
           tar -xJf "$RUNNER_TEMP/ffmpeg-linux-arm64.tar.xz" -C "$RUNNER_TEMP/ffmpeg-linux-arm64"
 
-      - name: Download static FFmpeg for Windows x64
-        shell: bash
-        run: |
-          archive="$RUNNER_TEMP/ffmpeg-windows.zip"
-          extract="$RUNNER_TEMP/ffmpeg-windows"
-          curl --fail --location --retry 3 --retry-delay 2 \
-            https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip \
-            --output "$archive"
-          mkdir -p "$extract"
-          unzip -q "$archive" -d "$extract"
-          ffmpeg="$(find "$extract" -type f -name ffmpeg.exe -print -quit)"
-          test -n "$ffmpeg"
-          install "$ffmpeg" internal/ffmpeg/ffmpeg.exe
-
       - name: Tidy modules
         run: go mod tidy
 
       - name: Test
         run: go test ./...
 
-      - name: Build Windows and Linux packages
+      - name: Build Linux binaries and Debian packages
         shell: bash
         run: |
-          mkdir -p dist/package-windows-amd64 dist/package-windows-arm64
-
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/package-windows-amd64/media-sanitizer.exe .
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/package-windows-amd64/media-sanitizer-api.exe ./cmd/api
-          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/package-windows-arm64/media-sanitizer.exe .
-          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/package-windows-arm64/media-sanitizer-api.exe ./cmd/api
-
+          mkdir -p dist
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/media-sanitizer-linux-amd64 .
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/media-sanitizer-api-linux-amd64 ./cmd/api
           install -m 0755 "$(find "$RUNNER_TEMP/ffmpeg-linux-arm64" -type f -name ffmpeg -print -quit)" internal/ffmpeg/ffmpeg
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/media-sanitizer-linux-arm64 .
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/media-sanitizer-api-linux-arm64 ./cmd/api
-
-          cp README.md dist/package-windows-amd64/README.txt
-          cp README.md dist/package-windows-arm64/README.txt
-          cp dist/package-windows-amd64/media-sanitizer.exe dist/media-sanitizer-windows-amd64.exe
-          cp dist/package-windows-arm64/media-sanitizer.exe dist/media-sanitizer-windows-arm64.exe
-          zip -j dist/media-sanitizer-windows-amd64.zip dist/package-windows-amd64/*
-          zip -j dist/media-sanitizer-windows-arm64.zip dist/package-windows-arm64/*
 
           version="${GITHUB_REF_NAME#v}"
           package_deb() {
@@ -90,6 +151,7 @@ jobs:
             install -m 0755 "dist/media-sanitizer-linux-$arch" "$root/usr/bin/media-sanitizer"
             install -m 0755 "dist/media-sanitizer-api-linux-$arch" "$root/usr/bin/media-sanitizer-api"
             install -m 0644 README.md "$root/usr/share/doc/media-sanitizer/README.md"
+            install -m 0644 README.ru.md "$root/usr/share/doc/media-sanitizer/README.ru.md"
             cat > "$root/DEBIAN/control" <<EOF
           Package: media-sanitizer
           Version: $version
@@ -110,24 +172,33 @@ jobs:
           Categories=Graphics;AudioVideo;
           EOF
             dpkg-deb --build --root-owner-group "$root" "dist/media-sanitizer_${version}_${arch}.deb"
+            dpkg-deb --info "dist/media-sanitizer_${version}_${arch}.deb"
           }
           package_deb amd64
           package_deb arm64
-          sed "s|__GITHUB_REPOSITORY__|${GITHUB_REPOSITORY}|g" scripts/install.ps1 > dist/install-windows.ps1
+
+      - name: Download Windows installers
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installers
+          path: dist
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          fail_on_unmatched_files: true
           body: |
-            Windows: download and run the matching standalone `.exe`, run `install-windows.ps1` to install the full x64 or ARM64 package, or extract the corresponding ZIP. Windows ARM64 uses the included x64 FFmpeg under Windows 11 x64 emulation.
+            ## Windows
+            Run `Media-Sanitizer-Setup-x64.exe` or `Media-Sanitizer-Setup-arm64.exe` to install the UI and CLI for your architecture.
 
-            Ubuntu/Debian: install the `.deb` matching your architecture with `sudo apt install ./media-sanitizer_VERSION_ARCH.deb`. GitHub also provides source code archives below.
+            ## Ubuntu / Debian
+            Open the matching `.deb` in the system software installer, or run `sudo apt install ./media-sanitizer_VERSION_ARCH.deb`.
 
+            ## Русский
+            Windows: запустите `Media-Sanitizer-Setup-x64.exe` или `Media-Sanitizer-Setup-arm64.exe`.
+            Ubuntu/Debian: откройте подходящий `.deb` в системном установщике программ или выполните `sudo apt install ./media-sanitizer_VERSION_ARCH.deb`.
           files: |
-            dist/media-sanitizer-windows-amd64.exe
-            dist/media-sanitizer-windows-arm64.exe
-            dist/media-sanitizer-windows-amd64.zip
-            dist/media-sanitizer-windows-arm64.zip
+            dist/Media-Sanitizer-Setup-x64.exe
+            dist/Media-Sanitizer-Setup-arm64.exe
             dist/media-sanitizer_*.deb
-            dist/install-windows.ps1
