@@ -21,7 +21,7 @@
 - Windows: `internal/ffmpeg/ffmpeg.exe`
 - Linux: `internal/ffmpeg/ffmpeg`
 
-Файлы намеренно исключены из Git через `.gitignore`. Пустые локальные placeholders позволяют проверить компиляцию, но не подходят для реальной обработки. FFmpeg должен быть собран для той же ОС и архитектуры; Linux-файл должен быть исполняемым статическим бинарником.
+Файлы намеренно исключены из Git через `.gitignore`. Пустые локальные placeholders позволяют проверить компиляцию, но не подходят для реальной обработки. FFmpeg должен быть собран для целевой ОС и архитектуры; для Windows ARM64 используется x64-версия FFmpeg под эмуляцией Windows 11.
 
 ```powershell
 go mod tidy
@@ -79,9 +79,9 @@ go build -trimpath -o dist\media-sanitizer-api.exe .\cmd\api
 
 ## Релизы GitHub
 
-Публикация автоматизирована workflow `.github/workflows/release.yml`: отправьте тег вида `v1.0.0`. Workflow скачает FFmpeg для Windows и Linux, протестирует и соберет UI- и CLI-бинарники, ZIP-пакет Windows и tar.gz-пакет Linux. В ZIP Windows входят `media-sanitizer.exe`, `media-sanitizer-api.exe`, README и установщик.
+Публикация автоматизирована workflow `.github/workflows/release.yml`: отправьте тег вида `v1.0.0`. Workflow скачает FFmpeg, запустит тесты и подготовит только установочные файлы: Windows ZIP для x64 и ARM64, Debian-пакеты `.deb` для amd64 и arm64, а также Windows-установщик, который сам выбирает архитектуру. Отдельные сырые бинарники в релиз не загружаются; исходный код GitHub добавляет автоматически.
 
-С GitHub Releases можно скачать ZIP и распаковать в нужную папку либо скачать `install-windows.ps1` и запустить его в PowerShell. Установщик загрузит последний Windows-релиз и установит обе программы в `%LOCALAPPDATA%\Programs\Media Sanitizer`. Исходники доступны в репозитории и собираются по инструкциям выше.
+На Windows скачайте `install-windows.ps1` из GitHub Releases и запустите в PowerShell — он установит UI и CLI для подходящей архитектуры в `%LOCALAPPDATA%\Programs\Media Sanitizer`. На Ubuntu/Debian скачайте `.deb` своей архитектуры и установите командой `sudo apt install ./media-sanitizer_VERSION_ARCH.deb`. Windows ARM64 использует x64-версию FFmpeg через эмуляцию Windows 11.
 
 Установщик также можно запустить из исходного кода, указав владельца и имя репозитория:
 
@@ -118,7 +118,7 @@ Go 1.26 or newer is required. For a local build, place a static FFmpeg binary in
 - Windows: `internal/ffmpeg/ffmpeg.exe`
 - Linux: `internal/ffmpeg/ffmpeg`
 
-These binaries are intentionally excluded from Git. Empty local placeholders allow compile checks only; they cannot process media. Use an FFmpeg build for the target OS and architecture; the Linux executable must be static and executable.
+These binaries are intentionally excluded from Git. Empty local placeholders allow compile checks only; they cannot process media. Use an FFmpeg build for the target OS and architecture; the Linux executable must be static and executable. Windows ARM64 packages use x64 FFmpeg through Windows 11 x64 emulation.
 
 ```sh
 go mod tidy
@@ -170,9 +170,9 @@ The CLI writes JSON to stdout; failures go to stderr with a non-zero exit code. 
 
 ## GitHub releases
 
-The `.github/workflows/release.yml` workflow runs on tags matching `v*`. It downloads and prepares FFmpeg for Windows and Linux, runs tests, builds the UI and CLI binaries, and publishes ready-to-extract Windows ZIP and Linux tar.gz packages. The Windows ZIP includes both executables, a README, and an installer.
+The `.github/workflows/release.yml` workflow runs on tags matching `v*`. It downloads FFmpeg, runs tests, and publishes only installation packages: Windows ZIPs for x64 and ARM64, Debian `.deb` packages for amd64 and arm64, and a Windows installer script that selects the matching architecture. Raw executable binaries are not listed as release assets; GitHub automatically provides source archives.
 
-Download and extract the ZIP from GitHub Releases, or download `install-windows.ps1` and run it in PowerShell. The installer downloads the latest Windows release and installs both executables under `%LOCALAPPDATA%\Programs\Media Sanitizer`. Source code is available in the repository and can be built using the instructions above.
+On Windows, download `install-windows.ps1` from GitHub Releases and run it in PowerShell; it installs the UI and CLI for the detected architecture under `%LOCALAPPDATA%\Programs\Media Sanitizer`. On Ubuntu/Debian, download the matching `.deb` and run `sudo apt install ./media-sanitizer_VERSION_ARCH.deb`. Windows ARM64 uses x64 FFmpeg through Windows 11 x64 emulation.
 
 You can also run the installer from a source checkout by specifying the repository slug:
 

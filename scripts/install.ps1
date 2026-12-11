@@ -15,7 +15,21 @@ $headers = @{
     "User-Agent" = "media-sanitizer-installer"
 }
 $release = Invoke-RestMethod -Uri $releaseApi -Headers $headers
-$assetName = "media-sanitizer-windows-amd64.zip"
+$architecture = $env:PROCESSOR_ARCHITEW6432
+if ([string]::IsNullOrWhiteSpace($architecture)) {
+    $architecture = $env:PROCESSOR_ARCHITECTURE
+}
+if ($architecture -eq "ARM64") {
+    $packageArchitecture = "arm64"
+}
+elseif ($architecture -eq "AMD64") {
+    $packageArchitecture = "amd64"
+}
+else {
+    throw "Unsupported Windows architecture: $architecture"
+}
+
+$assetName = "media-sanitizer-windows-$packageArchitecture.zip"
 $asset = $release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
 if (-not $asset) {
     throw "Release $($release.tag_name) does not contain $assetName."
@@ -41,7 +55,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $extractDir $file) -Destination (Join-Path $InstallDir $file) -Force
     }
     Copy-Item -LiteralPath (Join-Path $extractDir "README.txt") -Destination (Join-Path $InstallDir "README.txt") -Force
-    Write-Output "Media Sanitizer $($release.tag_name) installed to $InstallDir"
+    Write-Output "Media Sanitizer $($release.tag_name) ($packageArchitecture) installed to $InstallDir"
     Write-Output "UI:  $(Join-Path $InstallDir 'media-sanitizer.exe')"
     Write-Output "API: $(Join-Path $InstallDir 'media-sanitizer-api.exe')"
 }

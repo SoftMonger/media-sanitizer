@@ -20,17 +20,26 @@ jobs:
         with:
           go-version: "1.26.x"
 
-      - name: Download static FFmpeg for Linux
+      - name: Download static FFmpeg for Linux x64
         shell: bash
         run: |
           curl --fail --location --retry 3 \
             https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
-            --output /tmp/ffmpeg-linux.tar.xz
-          mkdir -p /tmp/ffmpeg-linux
-          tar -xJf /tmp/ffmpeg-linux.tar.xz -C /tmp/ffmpeg-linux
-          install -m 0755 "$(find /tmp/ffmpeg-linux -type f -name ffmpeg -print -quit)" internal/ffmpeg/ffmpeg
+            --output "$RUNNER_TEMP/ffmpeg-linux-amd64.tar.xz"
+          mkdir -p "$RUNNER_TEMP/ffmpeg-linux-amd64"
+          tar -xJf "$RUNNER_TEMP/ffmpeg-linux-amd64.tar.xz" -C "$RUNNER_TEMP/ffmpeg-linux-amd64"
+          install -m 0755 "$(find "$RUNNER_TEMP/ffmpeg-linux-amd64" -type f -name ffmpeg -print -quit)" internal/ffmpeg/ffmpeg
 
-      - name: Download static FFmpeg for Windows
+      - name: Download static FFmpeg for Linux ARM64
+        shell: bash
+        run: |
+          curl --fail --location --retry 3 \
+            https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linuxarm64-gpl.tar.xz \
+            --output "$RUNNER_TEMP/ffmpeg-linux-arm64.tar.xz"
+          mkdir -p "$RUNNER_TEMP/ffmpeg-linux-arm64"
+          tar -xJf "$RUNNER_TEMP/ffmpeg-linux-arm64.tar.xz" -C "$RUNNER_TEMP/ffmpeg-linux-arm64"
+
+      - name: Download static FFmpeg for Windows x64
         shell: bash
         run: |
           archive="$RUNNER_TEMP/ffmpeg-windows.zip"
@@ -53,41 +62,68 @@ jobs:
       - name: Build Windows and Linux packages
         shell: bash
         run: |
-          mkdir -p dist/package-windows dist/package-linux
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/media-sanitizer-windows-amd64.exe .
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/media-sanitizer-api-windows-amd64.exe ./cmd/api
+          mkdir -p dist/package-windows-amd64 dist/package-windows-arm64
+
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/package-windows-amd64/media-sanitizer.exe .
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/package-windows-amd64/media-sanitizer-api.exe ./cmd/api
+          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/package-windows-arm64/media-sanitizer.exe .
+          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/package-windows-arm64/media-sanitizer-api.exe ./cmd/api
+
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/media-sanitizer-linux-amd64 .
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/media-sanitizer-api-linux-amd64 ./cmd/api
-          cp dist/media-sanitizer-windows-amd64.exe dist/package-windows/media-sanitizer.exe
-          cp dist/media-sanitizer-api-windows-amd64.exe dist/package-windows/media-sanitizer-api.exe
-          cp README.md dist/package-windows/README.txt
-          sed "s|__GITHUB_REPOSITORY__|${GITHUB_REPOSITORY}|g" scripts/install.ps1 > dist/package-windows/install.ps1
-          cp dist/media-sanitizer-linux-amd64 dist/package-linux/media-sanitizer
-          cp dist/media-sanitizer-api-linux-amd64 dist/package-linux/media-sanitizer-api
-          cp README.md dist/package-linux/README.md
-          zip -j dist/media-sanitizer-windows-amd64.zip \
-            dist/package-windows/media-sanitizer.exe \
-            dist/package-windows/media-sanitizer-api.exe \
-            dist/package-windows/README.txt \
-            dist/package-windows/install.ps1
-          tar -czf dist/media-sanitizer-linux-amd64.tar.gz -C dist/package-linux .
-          cp dist/package-windows/install.ps1 dist/install-windows.ps1
+          install -m 0755 "$(find "$RUNNER_TEMP/ffmpeg-linux-arm64" -type f -name ffmpeg -print -quit)" internal/ffmpeg/ffmpeg
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/media-sanitizer-linux-arm64 .
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/media-sanitizer-api-linux-arm64 ./cmd/api
+
+          cp README.md dist/package-windows-amd64/README.txt
+          cp README.md dist/package-windows-arm64/README.txt
+          zip -j dist/media-sanitizer-windows-amd64.zip dist/package-windows-amd64/*
+          zip -j dist/media-sanitizer-windows-arm64.zip dist/package-windows-arm64/*
+
+          version="${GITHUB_REF_NAME#v}"
+          package_deb() {
+            arch="$1"
+            root="dist/deb-$arch"
+            mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/doc/media-sanitizer"
+            install -m 0755 "dist/media-sanitizer-linux-$arch" "$root/usr/bin/media-sanitizer"
+            install -m 0755 "dist/media-sanitizer-api-linux-$arch" "$root/usr/bin/media-sanitizer-api"
+            install -m 0644 README.md "$root/usr/share/doc/media-sanitizer/README.md"
+            cat > "$root/DEBIAN/control" <<EOF
+          Package: media-sanitizer
+          Version: $version
+          Section: graphics
+          Priority: optional
+          Architecture: $arch
+          Maintainer: SoftMonger
+          Description: Local media metadata cleaner and converter
+           Desktop application and headless CLI for images, video, audio, and PDF.
+          EOF
+            cat > "$root/usr/share/applications/media-sanitizer.desktop" <<EOF
+          [Desktop Entry]
+          Name=Media Sanitizer
+          Comment=Clean metadata and convert media files
+          Exec=/usr/bin/media-sanitizer
+          Terminal=false
+          Type=Application
+          Categories=Graphics;AudioVideo;
+          EOF
+            dpkg-deb --build --root-owner-group "$root" "dist/media-sanitizer_${version}_${arch}.deb"
+          }
+          package_deb amd64
+          package_deb arm64
+          sed "s|__GITHUB_REPOSITORY__|${GITHUB_REPOSITORY}|g" scripts/install.ps1 > dist/install-windows.ps1
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           body: |
-            Windows: download and extract `media-sanitizer-windows-amd64.zip`, or run `install-windows.ps1` in PowerShell to install both executables under `%LOCALAPPDATA%\Programs\Media Sanitizer`.
+            Windows: run `install-windows.ps1` to install the matching x64 or ARM64 package, or extract the corresponding ZIP. Windows ARM64 uses the included x64 FFmpeg under Windows 11 x64 emulation.
 
-            Linux: extract `media-sanitizer-linux-amd64.tar.gz`.
+            Ubuntu/Debian: install the `.deb` matching your architecture with `sudo apt install ./media-sanitizer_VERSION_ARCH.deb`. GitHub also provides source code archives below.
 
-            The UI application and the headless JSON-output CLI are included in each package.
           files: |
-            dist/media-sanitizer-windows-amd64.exe
-            dist/media-sanitizer-api-windows-amd64.exe
-            dist/media-sanitizer-linux-amd64
-            dist/media-sanitizer-api-linux-amd64
             dist/media-sanitizer-windows-amd64.zip
-            dist/media-sanitizer-linux-amd64.tar.gz
+            dist/media-sanitizer-windows-arm64.zip
+            dist/media-sanitizer_*.deb
             dist/install-windows.ps1
