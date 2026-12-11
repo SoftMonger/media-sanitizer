@@ -18,11 +18,7 @@
 #define RussianReadmePath GetEnv("README_RU")
 #endif
 
-#ifndef Arm64
-#define Arm64 0
-#endif
-
-#if Arm64 == 1
+#ifdef Arm64
 #define ArchSuffix "arm64"
 #define ArchitecturesAllowed "arm64"
 #else

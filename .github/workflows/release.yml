@@ -58,8 +58,8 @@ jobs:
           $env:README_EN = Join-Path $env:GITHUB_WORKSPACE "README.md"
           $env:README_RU = Join-Path $env:GITHUB_WORKSPACE "README.ru.md"
           $targets = @(
-            @{ GoArch = "amd64"; SetupArch = "x64"; Arm64 = "0" },
-            @{ GoArch = "arm64"; SetupArch = "arm64"; Arm64 = "1" }
+            @{ GoArch = "amd64"; SetupArch = "x64"; Arm64 = $false },
+            @{ GoArch = "arm64"; SetupArch = "arm64"; Arm64 = $true }
           )
           New-Item -ItemType Directory -Path "dist" -Force | Out-Null
           $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
@@ -76,7 +76,11 @@ jobs:
               exit $LASTEXITCODE
             }
             $env:PACKAGE_DIR = $package
-            & $compiler "/DArm64=$($target.Arm64)" "scripts/windows-installer.iss"
+            if ($target.Arm64) {
+              & $compiler "/DArm64=1" "scripts/windows-installer.iss"
+            } else {
+              & $compiler "scripts/windows-installer.iss"
+            }
             if ($LASTEXITCODE -ne 0) {
               exit $LASTEXITCODE
             }
