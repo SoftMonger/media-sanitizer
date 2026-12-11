@@ -24,6 +24,8 @@ func CleanFile(ctx context.Context, ffmpegPath, inputPath, outputPath string) er
 		return cleanWebP(inputPath, outputPath)
 	case ".bmp":
 		return runFFmpeg(ctx, ffmpegPath, "-i", inputPath, "-map", "0:v:0", "-map_metadata", "-1", "-frames:v", "1", "-max_muxing_queue_size", "1024", "-y", outputPath)
+	case ".tif", ".tiff":
+		return runFFmpeg(ctx, ffmpegPath, "-i", inputPath, "-map", "0:v:0", "-map_metadata", "-1", "-frames:v", "1", "-max_muxing_queue_size", "1024", "-y", outputPath)
 	case ".pdf":
 		return cleanPDF(ctx, inputPath, outputPath)
 	case ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus":

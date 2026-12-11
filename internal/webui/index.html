@@ -317,7 +317,7 @@
   };
   const addFiles = files => {
     for (const file of files) {
-      if (!queue.some(item => item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified)) {
+      if (!isQueuedFile(file)) {
         const item = {file, state: 'queued', category: categoryOf(file), compress: false};
         const choices = choicesFor(item);
         if (!choices.length) item.state = 'unsupported';
@@ -327,6 +327,11 @@
     }
     render();
   };
+  const isQueuedFile = (file, sourcePath = '') => queue.some(item =>
+    item.file.name === file.name &&
+    item.file.size === file.size &&
+    item.file.lastModified === file.lastModified &&
+    (!item.sourcePath || !sourcePath || item.sourcePath === sourcePath));
   document.querySelector('#pick').onclick = () => fileInput.click();
   fileInput.onchange = () => { addFiles(fileInput.files); fileInput.value = ''; };
   folderInput.onclick = async () => {
@@ -335,17 +340,25 @@
       return;
     }
     try {
-      const directory = await window.showDirectoryPicker({mode: 'readwrite'});
+      const rootDirectory = await window.showDirectoryPicker({mode: 'readwrite'});
       const accepted = /\.(jpe?g|png|webp|bmp|tif{1,2}|pdf|mp4|mov|mkv|webm|avi|m4v|mp3|m4a|aac|wav|flac|ogg|opus)$/i;
       let added = 0;
-      for await (const [name, handle] of directory.entries()) {
-        if (handle.kind !== 'file' || !accepted.test(name)) continue;
-        const file = await handle.getFile();
-        if (!queue.some(item => item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified)) {
-          queue.push({file, state: 'queued', handle, directory});
-          added++;
+      const walkDirectory = async (directory, relativePath = '') => {
+        for await (const [name, handle] of directory.entries()) {
+          const sourcePath = relativePath ? `${relativePath}/${name}` : name;
+          if (handle.kind === 'directory') {
+            await walkDirectory(handle, sourcePath);
+            continue;
+          }
+          if (handle.kind !== 'file' || !accepted.test(name)) continue;
+          const file = await handle.getFile();
+          if (!isQueuedFile(file, sourcePath)) {
+            queue.push({file, state: 'queued', handle, directory, sourcePath});
+            added++;
+          }
         }
-      }
+      };
+      await walkDirectory(rootDirectory);
       status.textContent = added ? `Добавлено файлов: ${added}` : 'В выбранной папке нет поддерживаемых файлов.';
       render();
     } catch (error) {

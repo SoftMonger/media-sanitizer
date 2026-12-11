@@ -56,11 +56,23 @@ Requires Go 1.26 or newer and a static FFmpeg binary for the target OS in `inter
 - Windows: `internal/ffmpeg/ffmpeg.exe`
 - Linux: `internal/ffmpeg/ffmpeg`
 
-The release workflow downloads FFmpeg, runs tests, and builds the installers.
+From the repository root, run the following commands to test and build the desktop app and CLI:
+
+```powershell
+go test ./...
+go build -o .\media-sanitizer.exe .
+go build -o .\media-sanitizer-api.exe .\cmd\api
+```
+
+On Linux, build the matching executables with:
 
 ```sh
 go test ./...
+go build -o ./media-sanitizer .
+go build -o ./media-sanitizer-api ./cmd/api
 ```
+
+Place the FFmpeg binary at the path for your target OS before building; Go embeds it into each executable. The release workflow downloads FFmpeg and builds the installers.
 
 ## License
 

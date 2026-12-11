@@ -91,6 +91,54 @@ func TestIntegrationMediaOperations(t *testing.T) {
 	}
 }
 
+func TestIntegrationTIFFMetadataCleaning(t *testing.T) {
+	root := t.TempDir()
+	ffmpegPath, cleanupFFmpeg, err := ffmpeg.Prepare()
+	if err != nil {
+		t.Fatalf("prepare embedded ffmpeg: %v", err)
+	}
+	defer cleanupFFmpeg()
+
+	input := filepath.Join(root, "sample.tiff")
+	runGeneratorFFmpeg(t, ffmpegPath,
+		"-f", "lavfi", "-i", "color=c=red:s=16x16:d=1",
+		"-frames:v", "1", "-y", input)
+	injectTIFFExifGPS(t, input)
+	if !tiffHasTag(t, input, 0x8769) || !tiffHasTag(t, input, 0x8825) {
+		t.Fatal("generated TIFF is missing EXIF or GPS IFD pointers")
+	}
+	if !tiffHasChildTag(t, input, 0x8769, 0x9003) ||
+		!tiffHasChildTag(t, input, 0x8769, 0x9286) ||
+		!tiffHasChildTag(t, input, 0x8825, 2) {
+		t.Fatal("generated TIFF is missing EXIF date/comment or GPS latitude tags")
+	}
+	source, err := os.ReadFile(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(source, []byte("MEDIA_SANITIZER_TIFF_PRIVATE")) {
+		t.Fatal("generated TIFF is missing the EXIF UserComment")
+	}
+
+	result, err := Process(context.Background(), ffmpegPath, input, filepath.Base(input), root, OperationClean, "", false)
+	if err != nil {
+		t.Fatalf("clean TIFF metadata: %v", err)
+	}
+	if err := validateWithFFmpeg(ffmpegPath, result.Path); err != nil {
+		t.Fatalf("validate cleaned TIFF: %v", err)
+	}
+	cleaned, err := os.ReadFile(result.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tiffHasTag(t, result.Path, 0x8769) || tiffHasTag(t, result.Path, 0x8825) {
+		t.Fatal("EXIF or GPS IFD pointer remains in cleaned TIFF")
+	}
+	if bytes.Contains(cleaned, []byte("MEDIA_SANITIZER_TIFF_PRIVATE")) {
+		t.Fatal("EXIF UserComment remains in cleaned TIFF")
+	}
+}
+
 func integrationCases(inputs map[string]string, ffmpegPath string) []integrationCase {
 	validateFFmpeg := func(path string) error { return validateWithFFmpeg(ffmpegPath, path) }
 	validatePDF := func(path string) error {
@@ -497,6 +545,157 @@ func injectJPEGMetadata(t *testing.T, path, marker string) {
 	if err := os.WriteFile(path, result, 0600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func injectTIFFExifGPS(t *testing.T, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) < 8 || string(data[:2]) != "II" || binary.LittleEndian.Uint16(data[2:4]) != 42 {
+		t.Fatal("generated TIFF does not have a supported little-endian header")
+	}
+	firstIFD := binary.LittleEndian.Uint32(data[4:8])
+	if int(firstIFD)+2 > len(data) {
+		t.Fatal("generated TIFF has an invalid first IFD")
+	}
+	entryCount := int(binary.LittleEndian.Uint16(data[firstIFD : firstIFD+2]))
+	ifdEnd := int(firstIFD) + 2 + entryCount*12 + 4
+	if ifdEnd > len(data) {
+		t.Fatal("generated TIFF has an incomplete first IFD")
+	}
+	for i := 0; i < entryCount; i++ {
+		tagOffset := int(firstIFD) + 2 + i*12
+		tag := binary.LittleEndian.Uint16(data[tagOffset : tagOffset+2])
+		if tag == 0x8769 || tag == 0x8825 {
+			t.Fatal("generated TIFF already has EXIF or GPS metadata")
+		}
+	}
+
+	exifComment := append([]byte("ASCII\x00\x00\x00"), []byte("MEDIA_SANITIZER_TIFF_PRIVATE")...)
+	exifComment = append(exifComment, 0)
+	dateTime := []byte("2026:07:08 09:10:11\x00")
+	mainIFDOffset := uint32(len(data))
+	mainIFDSize := 2 + (entryCount+2)*12 + 4
+	exifIFDOffset := mainIFDOffset + uint32(mainIFDSize)
+	exifIFDSize := 2 + 2*12 + 4
+	gpsIFDOffset := exifIFDOffset + uint32(exifIFDSize)
+	gpsIFDSize := 2 + 2*12 + 4
+	dateTimeOffset := gpsIFDOffset + uint32(gpsIFDSize)
+	commentOffset := dateTimeOffset + uint32(len(dateTime))
+	coordinatesOffset := commentOffset + uint32(len(exifComment))
+
+	output := append([]byte(nil), data...)
+	binary.LittleEndian.PutUint32(output[4:8], mainIFDOffset)
+	appendIFDHeader(&output, entryCount+2)
+	output = append(output, data[int(firstIFD)+2:int(firstIFD)+2+entryCount*12]...)
+	appendTIFFEntry(&output, 0x8769, 4, 1, exifIFDOffset)
+	appendTIFFEntry(&output, 0x8825, 4, 1, gpsIFDOffset)
+	output = append(output, data[ifdEnd-4:ifdEnd]...)
+
+	appendIFDHeader(&output, 2)
+	appendTIFFEntry(&output, 0x9003, 2, uint32(len(dateTime)), dateTimeOffset)
+	appendTIFFEntry(&output, 0x9286, 7, uint32(len(exifComment)), commentOffset)
+	output = append(output, []byte{0, 0, 0, 0}...)
+
+	appendIFDHeader(&output, 2)
+	appendTIFFEntry(&output, 1, 2, 2, uint32('N'))
+	appendTIFFEntry(&output, 2, 5, 3, coordinatesOffset)
+	output = append(output, []byte{0, 0, 0, 0}...)
+	output = append(output, dateTime...)
+	output = append(output, exifComment...)
+	for _, rational := range [][2]uint32{{37, 1}, {49, 1}, {1234, 100}} {
+		var value [8]byte
+		binary.LittleEndian.PutUint32(value[:4], rational[0])
+		binary.LittleEndian.PutUint32(value[4:], rational[1])
+		output = append(output, value[:]...)
+	}
+	if err := os.WriteFile(path, output, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func appendIFDHeader(dst *[]byte, entryCount int) {
+	var count [2]byte
+	binary.LittleEndian.PutUint16(count[:], uint16(entryCount))
+	*dst = append(*dst, count[:]...)
+}
+
+func appendTIFFEntry(dst *[]byte, tag, fieldType uint16, count, value uint32) {
+	var entry [12]byte
+	binary.LittleEndian.PutUint16(entry[:2], tag)
+	binary.LittleEndian.PutUint16(entry[2:4], fieldType)
+	binary.LittleEndian.PutUint32(entry[4:8], count)
+	binary.LittleEndian.PutUint32(entry[8:12], value)
+	*dst = append(*dst, entry[:]...)
+}
+
+func tiffHasTag(t *testing.T, path string, wanted uint16) bool {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) < 8 || string(data[:2]) != "II" || binary.LittleEndian.Uint16(data[2:4]) != 42 {
+		t.Fatalf("invalid TIFF header in %s", filepath.Base(path))
+	}
+	ifdOffset := binary.LittleEndian.Uint32(data[4:8])
+	if int(ifdOffset)+2 > len(data) {
+		t.Fatalf("invalid TIFF IFD offset in %s", filepath.Base(path))
+	}
+	count := int(binary.LittleEndian.Uint16(data[ifdOffset : ifdOffset+2]))
+	if int(ifdOffset)+2+count*12 > len(data) {
+		t.Fatalf("incomplete TIFF IFD in %s", filepath.Base(path))
+	}
+	for i := 0; i < count; i++ {
+		offset := int(ifdOffset) + 2 + i*12
+		if binary.LittleEndian.Uint16(data[offset:offset+2]) == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func tiffHasChildTag(t *testing.T, path string, pointerTag, wanted uint16) bool {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) < 8 || string(data[:2]) != "II" || binary.LittleEndian.Uint16(data[2:4]) != 42 {
+		t.Fatalf("invalid TIFF header in %s", filepath.Base(path))
+	}
+	rootOffset := binary.LittleEndian.Uint32(data[4:8])
+	if int(rootOffset)+2 > len(data) {
+		t.Fatalf("invalid TIFF IFD offset in %s", filepath.Base(path))
+	}
+	rootCount := int(binary.LittleEndian.Uint16(data[rootOffset : rootOffset+2]))
+	if int(rootOffset)+2+rootCount*12 > len(data) {
+		t.Fatalf("incomplete TIFF IFD in %s", filepath.Base(path))
+	}
+	for i := 0; i < rootCount; i++ {
+		entryOffset := int(rootOffset) + 2 + i*12
+		if binary.LittleEndian.Uint16(data[entryOffset:entryOffset+2]) != pointerTag {
+			continue
+		}
+		childOffset := binary.LittleEndian.Uint32(data[entryOffset+8 : entryOffset+12])
+		if int(childOffset)+2 > len(data) {
+			t.Fatalf("invalid child TIFF IFD offset in %s", filepath.Base(path))
+		}
+		childCount := int(binary.LittleEndian.Uint16(data[childOffset : childOffset+2]))
+		if int(childOffset)+2+childCount*12 > len(data) {
+			t.Fatalf("incomplete child TIFF IFD in %s", filepath.Base(path))
+		}
+		for childIndex := 0; childIndex < childCount; childIndex++ {
+			offset := int(childOffset) + 2 + childIndex*12
+			if binary.LittleEndian.Uint16(data[offset:offset+2]) == wanted {
+				return true
+			}
+		}
+		return false
+	}
+	return false
 }
 
 func injectPNGMetadata(t *testing.T, path, marker string) {

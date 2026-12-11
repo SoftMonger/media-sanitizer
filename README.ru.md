@@ -56,11 +56,23 @@ $api = "$env:LOCALAPPDATA\Programs\Media Sanitizer\media-sanitizer-api.exe"
 - Windows: `internal/ffmpeg/ffmpeg.exe`
 - Linux: `internal/ffmpeg/ffmpeg`
 
-Workflow релиза автоматически скачивает FFmpeg, запускает тесты и собирает установщики.
+Из корня репозитория запустите эти команды для проверки и сборки приложения и CLI:
+
+```powershell
+go test ./...
+go build -o .\media-sanitizer.exe .
+go build -o .\media-sanitizer-api.exe .\cmd\api
+```
+
+В Linux используйте соответствующие команды:
 
 ```sh
 go test ./...
+go build -o ./media-sanitizer .
+go build -o ./media-sanitizer-api ./cmd/api
 ```
+
+Перед сборкой положите бинарный файл FFmpeg в путь для целевой ОС; Go встроит его в каждый исполняемый файл. Workflow релиза автоматически скачивает FFmpeg и собирает установщики.
 
 ## Лицензия
 
