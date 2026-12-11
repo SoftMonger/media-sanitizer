@@ -31,16 +31,18 @@ jobs:
           install -m 0755 "$(find /tmp/ffmpeg-linux -type f -name ffmpeg -print -quit)" internal/ffmpeg/ffmpeg
 
       - name: Download static FFmpeg for Windows
-        shell: pwsh
+        shell: bash
         run: |
-          $archive = Join-Path $env:RUNNER_TEMP "ffmpeg-windows.zip"
-          $extract = Join-Path $env:RUNNER_TEMP "ffmpeg-windows"
-          curl.exe -fL --retry 3 --retry-delay 2 "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -o $archive
-          if ($LASTEXITCODE -ne 0) { throw "FFmpeg Windows download failed" }
-          Expand-Archive -Path $archive -DestinationPath $extract -Force
-          $ffmpeg = Get-ChildItem -Path $extract -Filter ffmpeg.exe -Recurse | Select-Object -First 1
-          if (-not $ffmpeg) { throw "ffmpeg.exe was not found in the downloaded archive" }
-          Copy-Item $ffmpeg.FullName internal/ffmpeg/ffmpeg.exe
+          archive="$RUNNER_TEMP/ffmpeg-windows.zip"
+          extract="$RUNNER_TEMP/ffmpeg-windows"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip \
+            --output "$archive"
+          mkdir -p "$extract"
+          unzip -q "$archive" -d "$extract"
+          ffmpeg="$(find "$extract" -type f -name ffmpeg.exe -print -quit)"
+          test -n "$ffmpeg"
+          install "$ffmpeg" internal/ffmpeg/ffmpeg.exe
 
       - name: Tidy modules
         run: go mod tidy
