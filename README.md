@@ -51,10 +51,12 @@ On Linux, use `media-sanitizer-api` with the same options. It prints a JSON resu
 
 ## Build and test from source
 
-Requires Go 1.26 or newer and a static FFmpeg binary for the target OS in `internal/ffmpeg/`:
+Requires Go 1.26 or newer. A static FFmpeg binary is optional at build time; when available, place it at:
 
 - Windows: `internal/ffmpeg/ffmpeg.exe`
-- Linux: `internal/ffmpeg/ffmpeg`
+- Linux: `internal/ffmpeg/ffmpeg-linux`
+
+If FFmpeg was not embedded, the app looks for `ffmpeg.exe` (Windows) or `ffmpeg` (Linux) beside the built executable, then on `PATH`. Install FFmpeg in one of those locations before running the app.
 
 From the repository root, run the following commands to test and build the desktop app and CLI:
 
@@ -72,7 +74,7 @@ go build -o ./media-sanitizer .
 go build -o ./media-sanitizer-api ./cmd/api
 ```
 
-Place the FFmpeg binary at the path for your target OS before building; Go embeds it into each executable. The release workflow downloads FFmpeg and builds the installers.
+When the target binary is present, Go embeds it into each executable. The release workflow downloads FFmpeg and builds the installers.
 
 ## License
 

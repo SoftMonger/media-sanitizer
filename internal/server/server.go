@@ -12,7 +12,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"media-sanitizer/internal/media"
@@ -20,18 +20,22 @@ import (
 
 const maxUploadBytes = 2 << 30
 const maxFormFieldBytes = 64 << 10
+const heartbeatTimeout = 30 * time.Second
 
 type App struct {
-	ffmpegPath string
-	tempDir    string
-	files      fs.FS
-	lastPing   atomic.Int64
-	closed     chan struct{}
+	ffmpegPath   string
+	tempDir      string
+	files        fs.FS
+	activityMu   sync.Mutex
+	lastPing     time.Time
+	activeTasks  int
+	shuttingDown bool
+	closed       chan struct{}
 }
 
 func New(ffmpegPath, tempDir string, files fs.FS) *App {
 	app := &App{ffmpegPath: ffmpegPath, tempDir: tempDir, files: files, closed: make(chan struct{})}
-	app.lastPing.Store(time.Now().UnixNano())
+	app.lastPing = time.Now()
 	go app.watchHeartbeat()
 	return app
 }
@@ -49,7 +53,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		a.lastPing.Store(time.Now().UnixNano())
+		a.recordPing()
 		w.WriteHeader(http.StatusNoContent)
 	case r.URL.Path == "/api/process" && r.Method == http.MethodPost:
 		if !a.sameOrigin(r) {
@@ -75,6 +79,11 @@ func (a *App) serveIndex(w http.ResponseWriter) {
 }
 
 func (a *App) process(w http.ResponseWriter, r *http.Request) {
+	if !a.beginTask() {
+		http.Error(w, "server is shutting down", http.StatusServiceUnavailable)
+		return
+	}
+	defer a.endTask()
 	defer debug.FreeOSMemory()
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	reader, err := r.MultipartReader()
@@ -224,10 +233,44 @@ func (a *App) sameOrigin(r *http.Request) bool {
 func (a *App) watchHeartbeat() {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
-	for range ticker.C {
-		if time.Since(time.Unix(0, a.lastPing.Load())) > 30*time.Second {
-			close(a.closed)
+	for now := range ticker.C {
+		if a.expireIfIdle(now) {
 			return
 		}
 	}
+}
+
+func (a *App) recordPing() {
+	a.activityMu.Lock()
+	defer a.activityMu.Unlock()
+	if !a.shuttingDown {
+		a.lastPing = time.Now()
+	}
+}
+
+func (a *App) beginTask() bool {
+	a.activityMu.Lock()
+	defer a.activityMu.Unlock()
+	if a.shuttingDown {
+		return false
+	}
+	a.activeTasks++
+	return true
+}
+
+func (a *App) endTask() {
+	a.activityMu.Lock()
+	defer a.activityMu.Unlock()
+	a.activeTasks--
+}
+
+func (a *App) expireIfIdle(now time.Time) bool {
+	a.activityMu.Lock()
+	defer a.activityMu.Unlock()
+	if a.shuttingDown || a.activeTasks > 0 || now.Sub(a.lastPing) <= heartbeatTimeout {
+		return false
+	}
+	a.shuttingDown = true
+	close(a.closed)
+	return true
 }

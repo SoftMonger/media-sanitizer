@@ -136,8 +136,12 @@ func stripPNGMetadata(src io.Reader, dst io.Writer) error {
 		if _, err := io.ReadFull(src, dataAndCRC); err != nil {
 			return fmt.Errorf("read PNG chunk %s: %w", chunkType, err)
 		}
-		keep := chunkType == "IHDR" || chunkType == "PLTE" || chunkType == "IDAT" || chunkType == "IEND" || chunkType == "tRNS"
-		if keep {
+		removeMetadata := chunkType == "tEXt" ||
+			chunkType == "zTXt" ||
+			chunkType == "iTXt" ||
+			chunkType == "eXIf" ||
+			chunkType == "tIME"
+		if !removeMetadata {
 			if _, err := dst.Write(header[:]); err != nil {
 				return err
 			}

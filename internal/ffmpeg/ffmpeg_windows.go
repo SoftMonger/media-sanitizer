@@ -3,24 +3,19 @@
 package ffmpeg
 
 import (
-	_ "embed"
+	"embed"
+	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"io/fs"
 )
 
-//go:embed ffmpeg.exe
-var binary []byte
+//go:embed ffmpeg.exe*
+var embeddedFiles embed.FS
 
 func Prepare() (string, func(), error) {
-	dir, err := os.MkdirTemp("", "media-sanitizer-ffmpeg-*")
-	if err != nil {
-		return "", nil, err
+	binary, err := embeddedFiles.ReadFile("ffmpeg.exe")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", nil, fmt.Errorf("read embedded ffmpeg: %w", err)
 	}
-	path := filepath.Join(dir, "ffmpeg.exe")
-	if err := os.WriteFile(path, binary, 0700); err != nil {
-		_ = os.RemoveAll(dir)
-		return "", nil, fmt.Errorf("extract ffmpeg: %w", err)
-	}
-	return path, func() { _ = os.RemoveAll(dir) }, nil
+	return prepare(binary, "ffmpeg.exe", 0700, false)
 }

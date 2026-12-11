@@ -3,5 +3,6 @@
 /release/
 /internal/ffmpeg/ffmpeg
 /internal/ffmpeg/ffmpeg.exe
+/internal/ffmpeg/ffmpeg-linux
 *.test
 *.out

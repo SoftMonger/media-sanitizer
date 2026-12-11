@@ -63,6 +63,9 @@ func cleanPDF(ctx context.Context, inputPath, outputPath string) error {
 	pdf.CatalogXMPMeta = nil
 	delete(pdf.RootDict, "Metadata")
 	delete(pdf.RootDict, "PieceInfo")
+	if err := removePDFActiveContent(ctx, pdf); err != nil {
+		return fmt.Errorf("remove PDF attachments and active content: %w", err)
+	}
 	if err := api.OptimizeContext(ctx, pdf); err != nil {
 		return fmt.Errorf("remove unreferenced PDF metadata: %w", err)
 	}

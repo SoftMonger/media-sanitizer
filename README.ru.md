@@ -51,10 +51,12 @@ $api = "$env:LOCALAPPDATA\Programs\Media Sanitizer\media-sanitizer-api.exe"
 
 ## Сборка и тестирование исходников
 
-Требуется Go 1.26 или новее и статический FFmpeg для целевой ОС в каталоге `internal/ffmpeg/`:
+Требуется Go 1.26 или новее. Статический FFmpeg при сборке необязателен; если он есть, положите его сюда:
 
 - Windows: `internal/ffmpeg/ffmpeg.exe`
-- Linux: `internal/ffmpeg/ffmpeg`
+- Linux: `internal/ffmpeg/ffmpeg-linux`
+
+Если FFmpeg не был встроен при сборке, приложение ищет `ffmpeg.exe` (Windows) или `ffmpeg` (Linux) рядом с исполняемым файлом, затем в `PATH`. Перед запуском установите FFmpeg в одно из этих мест.
 
 Из корня репозитория запустите эти команды для проверки и сборки приложения и CLI:
 
@@ -72,7 +74,7 @@ go build -o ./media-sanitizer .
 go build -o ./media-sanitizer-api ./cmd/api
 ```
 
-Перед сборкой положите бинарный файл FFmpeg в путь для целевой ОС; Go встроит его в каждый исполняемый файл. Workflow релиза автоматически скачивает FFmpeg и собирает установщики.
+Если FFmpeg для целевой ОС присутствует, Go встроит его в исполняемый файл. Workflow релиза автоматически скачивает FFmpeg и собирает установщики.
 
 ## Лицензия
 

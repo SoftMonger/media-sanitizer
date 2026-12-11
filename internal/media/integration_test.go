@@ -23,6 +23,7 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 
 	"media-sanitizer/internal/ffmpeg"
 )
@@ -136,6 +137,258 @@ func TestIntegrationTIFFMetadataCleaning(t *testing.T) {
 	}
 	if bytes.Contains(cleaned, []byte("MEDIA_SANITIZER_TIFF_PRIVATE")) {
 		t.Fatal("EXIF UserComment remains in cleaned TIFF")
+	}
+}
+
+func TestIntegrationPDFDeepCleaningRemovesAttachmentsAndJavaScript(t *testing.T) {
+	root := t.TempDir()
+	ffmpegPath, cleanupFFmpeg, err := ffmpeg.Prepare()
+	if err != nil {
+		t.Fatalf("prepare embedded ffmpeg: %v", err)
+	}
+	defer cleanupFFmpeg()
+
+	imagePath := filepath.Join(root, "sample.png")
+	runGeneratorFFmpeg(t, ffmpegPath,
+		"-f", "lavfi", "-i", "color=c=red:s=16x16:d=1",
+		"-frames:v", "1", "-y", imagePath)
+	basePDF := filepath.Join(root, "base.pdf")
+	if err := api.ImportImagesFile(context.Background(), []string{imagePath}, basePDF, api.DefaultImportConfig(), model.NewDefaultConfiguration()); err != nil {
+		t.Fatalf("generate test PDF: %v", err)
+	}
+
+	attachmentPath := filepath.Join(root, "private-attachment.txt")
+	if err := os.WriteFile(attachmentPath, []byte("MEDIA_SANITIZER_PDF_ATTACHMENT_PRIVATE"), 0600); err != nil {
+		t.Fatalf("write PDF attachment: %v", err)
+	}
+	inputPDF := filepath.Join(root, "input.pdf")
+	if err := api.AddAttachmentsFile(context.Background(), basePDF, inputPDF, []string{attachmentPath}, false, model.NewDefaultConfiguration()); err != nil {
+		t.Fatalf("add PDF attachment: %v", err)
+	}
+	injectPDFJavaScript(t, inputPDF)
+
+	const scriptMarker = "MEDIA_SANITIZER_PDF_JAVASCRIPT_PRIVATE"
+	input, err := os.Open(inputPDF)
+	if err != nil {
+		t.Fatalf("open input PDF: %v", err)
+	}
+	sourcePDF, err := api.ReadValidateAndOptimize(context.Background(), input, model.NewDefaultConfiguration(), nil)
+	closeErr := input.Close()
+	if err != nil {
+		t.Fatalf("read input PDF: %v", err)
+	}
+	if closeErr != nil {
+		t.Fatalf("close input PDF: %v", closeErr)
+	}
+	attachments, err := sourcePDF.ListAttachments(context.Background())
+	if err != nil {
+		t.Fatalf("list input PDF attachments: %v", err)
+	}
+	if len(attachments) != 1 {
+		t.Fatalf("input PDF has %d attachments, want 1", len(attachments))
+	}
+	openAction, found := sourcePDF.RootDict.Find("OpenAction")
+	if !found {
+		t.Fatal("test PDF is missing its OpenAction")
+	}
+	action, err := sourcePDF.XRefTable.DereferenceDict(openAction)
+	if err != nil {
+		t.Fatalf("read input PDF JavaScript action: %v", err)
+	}
+	scriptObject, found := action.Find("JS")
+	if !found {
+		t.Fatal("test PDF OpenAction is missing its JavaScript")
+	}
+	script, err := sourcePDF.XRefTable.Dereference(scriptObject)
+	if err != nil {
+		t.Fatalf("read input PDF JavaScript payload: %v", err)
+	}
+	if value, ok := script.(types.StringLiteral); !ok || !strings.Contains(string(value), scriptMarker) {
+		t.Fatal("test PDF is missing its JavaScript payload")
+	}
+
+	result, err := Process(context.Background(), ffmpegPath, inputPDF, filepath.Base(inputPDF), root, OperationClean, "", false)
+	if err != nil {
+		t.Fatalf("clean PDF: %v", err)
+	}
+	if err := api.ValidateFile(context.Background(), result.Path, model.NewDefaultConfiguration(), nil); err != nil {
+		t.Fatalf("validate cleaned PDF: %v", err)
+	}
+	cleanedFile, err := os.Open(result.Path)
+	if err != nil {
+		t.Fatalf("open cleaned PDF: %v", err)
+	}
+	cleanedPDF, err := api.ReadValidateAndOptimize(context.Background(), cleanedFile, model.NewDefaultConfiguration(), nil)
+	closeErr = cleanedFile.Close()
+	if err != nil {
+		t.Fatalf("read cleaned PDF: %v", err)
+	}
+	if closeErr != nil {
+		t.Fatalf("close cleaned PDF: %v", closeErr)
+	}
+	containsScript, err := pdfTreeContainsString(cleanedPDF, cleanedPDF.RootDict, scriptMarker, make(map[types.IndirectRef]struct{}))
+	if err != nil {
+		t.Fatalf("inspect cleaned PDF objects: %v", err)
+	}
+	if containsScript {
+		t.Fatal("JavaScript payload remains in cleaned PDF")
+	}
+	attachments, err = cleanedPDF.ListAttachments(context.Background())
+	if err != nil {
+		t.Fatalf("list cleaned PDF attachments: %v", err)
+	}
+	if len(attachments) != 0 {
+		t.Fatalf("cleaned PDF still has %d attachments", len(attachments))
+	}
+	for _, key := range []string{"OpenAction", "AA"} {
+		if _, found := cleanedPDF.RootDict.Find(key); found {
+			t.Errorf("catalog /%s remains in cleaned PDF", key)
+		}
+	}
+	for _, tree := range []string{"EmbeddedFiles", "JavaScript"} {
+		if err := cleanedPDF.LocateNameTree(tree, false); err != nil {
+			t.Fatalf("locate cleaned PDF %s name tree: %v", tree, err)
+		}
+		if cleanedPDF.Names[tree] != nil {
+			namesObject, found := cleanedPDF.RootDict.Find("Names")
+			namesDict := types.Dict(nil)
+			if found {
+				namesDict, _ = cleanedPDF.XRefTable.DereferenceDict(namesObject)
+			}
+			t.Errorf("cleaned PDF still has a %s name tree: catalog Names=%v", tree, namesDict)
+		}
+	}
+	page, _, _, err := cleanedPDF.PageDict(context.Background(), 1, false)
+	if err != nil {
+		t.Fatalf("read cleaned PDF page: %v", err)
+	}
+	if _, found := page.Find("AA"); found {
+		t.Error("page additional actions remain in cleaned PDF")
+	}
+	if annotationsObject, found := page.Find("Annots"); found {
+		annotations, err := cleanedPDF.XRefTable.DereferenceArray(annotationsObject)
+		if err != nil {
+			t.Fatalf("read cleaned PDF annotations: %v", err)
+		}
+		for _, annotationObject := range annotations {
+			annotation, err := cleanedPDF.XRefTable.DereferenceDict(annotationObject)
+			if err != nil {
+				t.Fatalf("read cleaned PDF annotation: %v", err)
+			}
+			if actionObject, found := annotation.Find("A"); found {
+				action, err := cleanedPDF.XRefTable.DereferenceDict(actionObject)
+				if err != nil {
+					t.Fatalf("read cleaned PDF annotation action: %v", err)
+				}
+				for _, key := range []string{"S", "JS"} {
+					if _, found := action.Find(key); found {
+						t.Errorf("JavaScript action /%s remains in cleaned PDF", key)
+					}
+				}
+			}
+		}
+	}
+}
+
+func pdfTreeContainsString(pdf *model.Context, object types.Object, marker string, visited map[types.IndirectRef]struct{}) (bool, error) {
+	switch object := object.(type) {
+	case types.IndirectRef:
+		if _, seen := visited[object]; seen {
+			return false, nil
+		}
+		visited[object] = struct{}{}
+		dereferenced, err := pdf.XRefTable.Dereference(object)
+		if err != nil {
+			return false, err
+		}
+		return pdfTreeContainsString(pdf, dereferenced, marker, visited)
+	case types.Dict:
+		for _, value := range object {
+			found, err := pdfTreeContainsString(pdf, value, marker, visited)
+			if err != nil || found {
+				return found, err
+			}
+		}
+	case types.Array:
+		for _, value := range object {
+			found, err := pdfTreeContainsString(pdf, value, marker, visited)
+			if err != nil || found {
+				return found, err
+			}
+		}
+	case types.StreamDict:
+		return pdfTreeContainsString(pdf, object.Dict, marker, visited)
+	case *types.StreamDict:
+		if object != nil {
+			return pdfTreeContainsString(pdf, object.Dict, marker, visited)
+		}
+	case types.ObjectStreamDict:
+		return pdfTreeContainsString(pdf, object.Dict, marker, visited)
+	case *types.ObjectStreamDict:
+		if object != nil {
+			return pdfTreeContainsString(pdf, object.Dict, marker, visited)
+		}
+	case types.StringLiteral:
+		return strings.Contains(string(object), marker), nil
+	case types.HexLiteral:
+		return strings.Contains(string(object), marker), nil
+	}
+	return false, nil
+}
+
+func injectPDFJavaScript(t *testing.T, path string) {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open PDF for JavaScript injection: %v", err)
+	}
+	pdf, err := api.ReadValidateAndOptimize(context.Background(), file, model.NewDefaultConfiguration(), nil)
+	closeErr := file.Close()
+	if err != nil {
+		t.Fatalf("read PDF for JavaScript injection: %v", err)
+	}
+	if closeErr != nil {
+		t.Fatalf("close PDF for JavaScript injection: %v", closeErr)
+	}
+
+	actionRef, err := pdf.IndRefForNewObject(types.Dict{
+		"S":  types.Name("JavaScript"),
+		"JS": types.StringLiteral("MEDIA_SANITIZER_PDF_JAVASCRIPT_PRIVATE"),
+	})
+	if err != nil {
+		t.Fatalf("create JavaScript action: %v", err)
+	}
+	nameTreeRef, err := pdf.IndRefForNewObject(types.Dict{
+		"Names": types.Array{types.StringLiteral("private-script"), *actionRef},
+	})
+	if err != nil {
+		t.Fatalf("create JavaScript name tree: %v", err)
+	}
+	names, err := pdf.XRefTable.NamesDict()
+	if err != nil {
+		t.Fatalf("create PDF names dictionary: %v", err)
+	}
+	names["JavaScript"] = *nameTreeRef
+	pdf.RootDict["OpenAction"] = *actionRef
+	pdf.RootDict["AA"] = types.Dict{"WC": *actionRef}
+
+	page, _, _, err := pdf.PageDict(context.Background(), 1, false)
+	if err != nil {
+		t.Fatalf("read PDF page for JavaScript injection: %v", err)
+	}
+	annotationRef, err := pdf.IndRefForNewObject(types.Dict{
+		"Type":    types.Name("Annot"),
+		"Subtype": types.Name("Link"),
+		"Rect":    types.Array{types.Integer(0), types.Integer(0), types.Integer(16), types.Integer(16)},
+		"A":       *actionRef,
+	})
+	if err != nil {
+		t.Fatalf("create JavaScript annotation: %v", err)
+	}
+	page["AA"] = types.Dict{"O": *actionRef}
+	page["Annots"] = types.Array{*annotationRef}
+	if err := api.WriteContextFile(context.Background(), pdf, path); err != nil {
+		t.Fatalf("write PDF with JavaScript: %v", err)
 	}
 }
 

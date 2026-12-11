@@ -9,7 +9,38 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestHeartbeatTimeoutWaitsForAllActiveTasks(t *testing.T) {
+	app := &App{
+		closed:   make(chan struct{}),
+		lastPing: time.Now().Add(-heartbeatTimeout - time.Second),
+	}
+	if !app.beginTask() || !app.beginTask() {
+		t.Fatal("could not register active tasks")
+	}
+	now := time.Now()
+	if app.expireIfIdle(now) {
+		t.Fatal("heartbeat timeout expired while tasks were active")
+	}
+	app.endTask()
+	if app.expireIfIdle(now) {
+		t.Fatal("heartbeat timeout expired while one task was still active")
+	}
+	app.endTask()
+	if !app.expireIfIdle(now) {
+		t.Fatal("heartbeat timeout did not expire after all tasks completed")
+	}
+	select {
+	case <-app.Closed():
+	default:
+		t.Fatal("server closed channel was not signaled")
+	}
+	if app.beginTask() {
+		t.Fatal("task started after server shutdown")
+	}
+}
 
 func TestProcessStreamsMultipartFileAndFields(t *testing.T) {
 	tempDir := t.TempDir()
